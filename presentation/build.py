@@ -170,9 +170,6 @@ _CROSSINGS = int(ROWS[("development_large", "rule")]["self_crossings"])
 _RUN = {n: json.loads((RES / "decisions" / n / "researched" / "run_info.json").read_text())
         for n in ("development_medium", "development_large")}
 _CHAINS_L = [c["best_cost"] for c in _RUN["development_large"]["chain_results"]]
-_CHAINS_M = [c["best_cost"] for c in _RUN["development_medium"]["chain_results"]]
-_REJECTED = sum(c["rejected_infeasible"] for c in _RUN["development_large"]["chain_results"])
-_ITERS = sum(c["iterations_run"] for c in _RUN["development_large"]["chain_results"])
 with open(RES / "stress" / "stress_results.csv", newline="", encoding="utf-8") as _f:
     _SROWS = list(csv.DictReader(_f))
 _GAPS = [float(a["total_travel_time"]) - float(b["total_travel_time"])
@@ -180,7 +177,6 @@ _GAPS = [float(a["total_travel_time"]) - float(b["total_travel_time"])
 _BOTH = [s for s in range(1, 31)
          if all(int(r["violations"]) > 0 for r in _SROWS if int(r["scenario"]) == s)]
 _S11 = SENS[(1.1, "rule")], SENS[(1.1, "researched")]
-_S13 = SENS[(1.3, "rule")], SENS[(1.3, "researched")]
 _EXTRAS = [float(SENS[(l, "rule")]["travel_mean"]) - float(SENS[(l, "researched")]["travel_mean"]) for l in (1.0, 1.1, 1.2, 1.3)]
 _EXTRA_LO, _EXTRA_HI = min(_EXTRAS), max(_EXTRAS)
 _BAD = "; ".join(f"{SENS[(l, 'rule')]['scenarios_with_violation']} vs {SENS[(l, 'researched')]['scenarios_with_violation']} of 30"
@@ -425,6 +421,14 @@ slide(ZACC, "Stage 3: shake it up and rebuild", f"""
     "Early on, a slightly worse result is sometimes kept on purpose, to climb out of a dead end. That's simulated annealing. Two thousand rounds, four independent runs, keep the best.",
 ], 2, "walk")
 
+slide(ZACC, "Walk-through: the step-by-step recorder (agent-drafted)", code_block(
+    "walkthrough.py", "record", 0, 19, highlight=("story=_build", "search.story", "trace=_trace")) + """
+<div class="note"><b>What it does:</b> reruns the graded method's own functions with a recorder switched on, saving each insertion, each small fix, and each rebuild round, for the animations you just saw. <b>What was wrong:</b> (1) the last frame drew the best plan from the first 60 recorded rounds but labeled it with the whole run's best cost, so map and number could disagree; it now records the run's own best plan. (2) The build caption always said “the spot that adds the least driving”, but on the 6-customer day the winning setting picks the spot that delays later stops least; the caption now follows the setting. <b>How we checked:</b> a test that switching the recorder on gives exactly the same plans; a test that every recorded plan passes capacity, every window, and the shift end; and the graded <code>decision.json</code> files are byte-for-byte unchanged.</div>""", [
+    "[SCREEN: walkthrough.py, record] My component is the recorder behind those animations, which the agent drafted. It reruns the graded method's own functions with a recorder switched on, so every picture is what the tool really does.",
+    "Two things were wrong. The last frame drew the best plan from the first sixty rounds but labeled it with the whole run's best cost, so the map and the number could disagree. And the build caption always said the spot that adds the least driving, which isn't true for every setting. Both are fixed.",
+    "How we checked: one test confirms the recorder never changes the plans, another that every recorded plan is legal, and the graded decision files are byte-for-byte unchanged.",
+], 3, "code")
+
 slide(ANNABELLE, "Why polish first, and again after every rebuild?", f"""
 <div class="flowline"><b>Build</b><i>→</i><b>Polish</b><i>→</i><span class="loop"><b>Ruin</b><i>→</i><b>Recreate</b><i>→</i><b>Polish</b><i>→</i><b>Keep or discard</b><i>↺ 2,000 × 4 chains</i></span><i>→</i><b>Best plan</b></div>
 <div class="two">
@@ -445,14 +449,6 @@ slide(ANNABELLE, "Why polish first, and again after every rebuild?", f"""
     f"We tested it: same method and seeds, four orders. What matters is polishing after every rebuild, because a fresh rebuild is rough and judged rough it's thrown away, like round {_ROUND['iteration']}. Without it, rebuilding never improves the small day, and the large day ends up to {_pct('development_large', 3)} percent worse. Rebuilding first and polishing only at the end is the worst order on the two larger days.",
     f"Polishing first matters much less, because if we rebuild first, the polish after that first rebuild cleans the plan anyway. Skipping it tied on three days and was {abs(float(_pct('development_large', 1))):.1f} percent better on the large one, which one run can't tell from luck, so we kept our order.",
 ], 3)
-
-slide(ANNABELLE, "Walk-through: the crossing guard (agent-drafted)", snippet(
-    "researched.py", "search.set_routes(_current_routes)", 18, highlight=("feasible(r, k)", "_rejected += 1")) + f"""
-<div class="note"><b>What was wrong:</b> the agent's ruin step removed customers without re-checking the route. Skipping a stop draws a shortcut, and the shortcut can cross another leg of that route. The supplied instances showed 0 crossings by luck, but on our 60-customer test copies, plans came back with routes crossing themselves. <b>Fix:</b> after recreate and local search, a candidate is kept only if every route passes the full check. <b>How we checked:</b> a new test on 60-customer copies <i>fails on the old code and passes now</i>; on the large case this guard rejected {_REJECTED} of {_ITERS:,} candidates.</div>""", [
-    "[SCREEN: researched.py, anneal] My component is the step that judges each rebuild, which the agent drafted.",
-    "What was wrong: the agent checked crossings when customers were inserted, but not when they were removed. Skipping a stop draws a shortcut, and the shortcut can cross another leg of the route. The supplied instances showed zero crossings by luck; our 60-customer test copies did not.",
-    f"The fix is the highlighted check: after polishing, a candidate survives only if every route passes capacity, windows, shift end, and the crossing test. We wrote a test on those copies, confirmed it fails on the old code and passes now. On the large case the guard threw out {_REJECTED} of {_ITERS:,} candidates.",
-], 3, "code")
 
 slide(ANNABELLE, "Independent checker and tests", f"""
 <div class="two">
@@ -477,7 +473,7 @@ $ pixi run test</pre>
     f"[SCREEN: run pixi run test] The test command runs {_TESTS} tests: the three the guide requires, broken decisions the checker must catch, 60-customer copies the size of the held-out case, and two new ones: the step-by-step recorder never changes the search, and every recorded plan is legal.",
 ], 12)
 
-slide(ZACC, "Deterministic comparison: four instances", comparison_table() + f"""
+slide(SADIE, "Deterministic comparison: four instances", comparison_table() + f"""
 <img class="wide" src="{img('results/routes_development_large.png')}" alt="Route maps for the large instance, rule versus researched">
 <p class="small">Windows 11 laptop, Python 3.12 (Pixi). Rule: no time limit. Researched: default settings; the 300 s safety cap is never reached.</p>""", [
     f"We beat the rule on every instance, and the gap grows with size: 6.5 percent on six customers, 22 percent on 15, {MED_PCT:.0f} percent on 45, and {LRG_PCT:.0f} percent on 120. That's {LRG_SAVE:,.0f} fewer minutes of driving, with {ROWS[('development_large','researched')]['vehicles_used']} trucks instead of {ROWS[('development_large','rule')]['vehicles_used']}. On the map, the rule's routes zig-zag, and {_CROSS_ROUTES} of them cross themselves, dashed in black. Ours are compact loops.",
@@ -496,7 +492,7 @@ slide(ZACC, "Stress test: what if travel times are wrong?", f"""
     "The comparison assumed travel times are exact. The stress test asks what happens when they're not. Each of thirty scenarios has a day-wide congestion factor and a separate factor on every leg, random, with normal traffic on average and some bad days. They come from a fixed seed and are saved to files before either plan runs, so both plans face exactly the same days.",
 ], 3)
 
-slide(ZACC, "Walk-through: fixed-plan execution and its plot (agent-drafted)", snippet(
+slide(ANNABELLE, "Walk-through: fixed-plan execution and its plot (agent-drafted)", snippet(
     "experiments.py", "def execute_plan", 23, highlight=("max(_time", "window_end", "shift_end")) + f"""
 <div class="note"><b>What was unclear:</b> mean realized travel came out <i>below</i> plan ({f(SX['travel_mean'])} vs {f(SX['planned_travel'])} min), which looked like a bug. <b>How we checked:</b> the 30 saved congestion factors average 0.974, so it's sampling, not code. We also checked the code against the brief line by line: service starts at the later of arrival and window start even when late, and is counted, not skipped. <b>Also wrong:</b> the agent's per-scenario plot (<code>_plot_stress</code>) left out the secondary measure, so we added a vehicles panel.</div>""", [
     "[SCREEN: experiments.py, execute_plan] My component is the code that drives a fixed plan through one scenario, and its plot, which the agent drafted. It follows each route in order with the scenario's travel times. An early truck waits; a late start or a late return counts as a violation, and the plan never changes.",
@@ -531,7 +527,7 @@ slide(ANNABELLE, "Recommendation", f"""
     f"It would change if the operation judges a day only by whether any window is missed. Then the rule has fewer bad days at every traffic level we tried, at {_EXTRA_LO:,.0f} to {_EXTRA_HI:,.0f} more driving minutes a day. So the rule wins only if one bad day is worth more than about {round(_PER_DAY, -2):,.0f} driving minutes. If zero missed windows is a must, neither plan works: plan with buffered travel times.",
 ], 3, "rec")
 
-slide(ZACC, "Limitations, and thank you", f"""
+slide(SADIE, "Limitations, and thank you", f"""
 <div class="two">
 <div><h3>Limitations</h3><ul>
 <li>A heuristic with no proof of optimality. The four chains on the large case end between {min(_CHAINS_L):,.1f} and {max(_CHAINS_L):,.1f} min; on medium our default seed stops at {f(X_MED['total_travel_time'], 3)}; our prototype found a crossing-free plan at 1,070.565.</li>
@@ -765,7 +761,7 @@ def build_script():
              f'(2) <b>Fully automatic:</b> <code>video.html</code> in <i>Computer voice</i> mode plays every slide, the real terminal run, and the step-by-step animations by itself; record the screen with system audio. Use it to rehearse, or as a backup. '
              f'<br><b>Live terminal (option 1):</b> run <code>pixi install</code> and <code>pixi run test</code> first; record the terminal parts in Git Bash (PowerShell 5.1 does not expand <code>~</code>). The demo (slide {_slide_no("Live demo")}) runs the researched method on development_medium, which takes about 30–40 s; start it, keep talking, and trim the wait. '
              f'On the walk-through slides ({_slide_no("Stage 1")}–{_slide_no("Stage 3")}), press Play on the map, or ▶| to step. '
-             f'Lines marked <span class="cue">[SCREEN: …]</span> are on-screen actions, not spoken. Each member walks through a different agent-drafted component than in the prototype (prototype: loader, researched method, checker; final: Sadie the rule to beat on slide {_slide_no("Walk-through: the rule")}, Annabelle the crossing guard on slide {_slide_no("Walk-through: the crossing")}, Zacc the fixed-plan execution on slide {_slide_no("Walk-through: fixed-plan")}). Rehearse once with a timer.</div>'
+             f'Lines marked <span class="cue">[SCREEN: …]</span> are on-screen actions, not spoken. Each member walks through a different agent-drafted component than in the prototype (prototype: loader, researched method, checker; final: Sadie the rule to beat on slide {_slide_no("Walk-through: the rule")}, Zacc the step-by-step recorder on slide {_slide_no("Walk-through: the step")}, Annabelle the fixed-plan execution on slide {_slide_no("Walk-through: fixed-plan")}). Rehearse once with a timer.</div>'
              f'{"".join(_blocks)}</main></body></html>')
     (OUT / "script.html").write_text(_page, encoding="utf-8", newline="\n")
     return _total
