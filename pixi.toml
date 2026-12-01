@@ -24,9 +24,14 @@ test = "pytest -q"
 # README figures and the website (docs/) from the saved results; `traces`
 # reruns the researched method once per instance to record its convergence.
 traces = "python -m vrptw traces"
+# The researched method step by step on two small cases (website, video, README figures).
+walkthrough = "python -m vrptw walkthrough"
+# Does the order of the stages matter?  The same method with its stages in four orders.
+order = "python -m vrptw order"
 site = "python -m vrptw site"
 # Regenerates every submitted table and figure (scenarios first), the
-# convergence traces, the README figures, and the website data.
+# convergence traces, the walk-through, the order experiment, the README
+# figures, the website data, and the presentation.
 reproduce = "python -m vrptw reproduce && python presentation/build.py"
 
 # Rebuilds presentation/slides.html and presentation/script.html from results/.

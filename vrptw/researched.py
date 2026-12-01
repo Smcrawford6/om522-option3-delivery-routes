@@ -19,7 +19,7 @@ Three stages, each from the reading named in the brief:
 
 Every local-search move and every ruin-and-recreate result is checked
 (capacity, windows, shift end, and the team's rule that a route never crosses
-itself) before it is accepted, so the current solution is always feasible.  The search stops after a fixed number of ruin and
+itself) before it is accepted, so every accepted plan is feasible.  The search stops after a fixed number of ruin and
 recreate iterations per chain; the time limit is only a safety cap.  Chain c
 draws from random.Random(100 * seed + c), so a rerun reproduces the result.
 """
@@ -62,6 +62,7 @@ class RouteSearch:
         self.route_of = [-1] * (inst.n + 1)
         self.pos_of = [-1] * (inst.n + 1)
         self.touched = set()  # routes changed since the last reset
+        self.story = None  # a list here records every change (walk-through figures only)
         _t = inst.t
         self.near = [[]] + [
             sorted((v for v in range(1, inst.n + 1) if v != u), key=lambda v: (_t[u][v], v))[:NEIGHBORS]
@@ -95,6 +96,11 @@ class RouteSearch:
             _latest[_p] = _limit
             _next = _c
         self.latest[k] = _latest
+
+    def tell(self, event, **details):
+        """Record one change for the walk-through; does nothing during a normal run."""
+        if self.story is not None:
+            self.story.append(dict(details, event=event, routes=[r[:] for r in self.routes], cost=self.total()))
 
     def set_routes(self, routes):
         self.routes = [r[:] for r in routes]
@@ -160,7 +166,7 @@ class RouteSearch:
 
     # --- local search ------------------------------------------------------
 
-    def _apply(self, k1, r1, k2=None, r2=None):
+    def _apply(self, move, k1, r1, k2=None, r2=None):
         """Accept new routes if they are feasible; return True when applied."""
         inst = self.inst
         for _r, _k in ((r1, k1), (r2, k2)) if k2 is not None else ((r1, k1),):
@@ -173,6 +179,7 @@ class RouteSearch:
         if k2 is not None:
             self.routes[k2] = r2
             self.refresh(k2)
+        self.tell("move", move=move)
         return True
 
     def _inter_moves(self, u, v):
@@ -182,7 +189,7 @@ class RouteSearch:
         A, B = self.routes[ka], self.routes[kb]
         pu, pv = self.pos_of[u], self.pos_of[v]
 
-        # Relocate (or-opt): move A[pu:pu+L] next to v, either orientation.
+        # Relocate (or-opt): move A[pu:pu+L] just before or just after v, either orientation.
         _pa = A[pu - 1] if pu > 0 else 0
         _seg_load, _inside, _inside_rev = 0, 0.0, 0.0
         for _L in (1, 2, 3):
@@ -202,7 +209,7 @@ class RouteSearch:
                     _x = B[_q - 1] if _q > 0 else 0
                     _y = B[_q] if _q < len(B) else 0
                     _delta = _removed + _diff + _t[_x][_s[0]] + _t[_s[-1]][_y] - _t[_x][_y]
-                    if _delta < -EPS and self._apply(ka, A[:pu] + A[pu + _L:], kb, B[:_q] + _s + B[_q:]):
+                    if _delta < -EPS and self._apply("move stops to another truck (relocate)", ka, A[:pu] + A[pu + _L:], kb, B[:_q] + _s + B[_q:]):
                         return True
 
         # Exchange u and v.
@@ -215,7 +222,7 @@ class RouteSearch:
             if _delta < -EPS:
                 _r1, _r2 = A[:], B[:]
                 _r1[pu], _r2[pv] = v, u
-                if self._apply(ka, _r1, kb, _r2):
+                if self._apply("swap customers between trucks (exchange)", ka, _r1, kb, _r2):
                     return True
 
         # 2-opt*: A keeps its head through u and takes B's tail from v.
@@ -225,7 +232,7 @@ class RouteSearch:
         _delta = _t[u][v] + _t[_bq][_next_a] - _t[u][_next_a] - _t[_bq][v]
         if _delta < -EPS:
             _r1, _r2 = A[:pu + 1] + B[_q + 1:], B[:_q + 1] + A[pu + 1:]
-            if self._apply(ka, _r1, kb, _r2):
+            if self._apply("swap route ends (2-opt*)", ka, _r1, kb, _r2):
                 return True
         return False
 
@@ -237,7 +244,7 @@ class RouteSearch:
         for _i in range(_len - 1):  # 2-opt: reverse _r[_i.._j]
             for _j in range(_i + 1, _len):
                 _new = _r[:_i] + _r[_i:_j + 1][::-1] + _r[_j + 1:]
-                if route_cost(_new, _t) < _base - EPS and self._apply(k, _new):
+                if route_cost(_new, _t) < _base - EPS and self._apply("flip a stretch of a route (2-opt)", k, _new):
                     return True
         for _L in (1, 2, 3):  # or-opt: move _r[_i:_i+_L] elsewhere in the route
             for _i in range(_len - _L + 1):
@@ -246,7 +253,7 @@ class RouteSearch:
                     if _q == _i:
                         continue
                     _new = _rest[:_q] + _seg + _rest[_q:]
-                    if route_cost(_new, _t) < _base - EPS and self._apply(k, _new):
+                    if route_cost(_new, _t) < _base - EPS and self._apply("move stops within a route (or-opt)", k, _new):
                         return True
         return False
 
@@ -274,9 +281,10 @@ class RouteSearch:
 
 # --- construction: Solomon I1 ------------------------------------------------
 
-def solomon_i1(inst, alpha1, lam, seed_rule, no_cross=True):
+def solomon_i1(inst, alpha1, lam, seed_rule, no_cross=True, story=None):
     """Sequential I1 insertion; returns routes or None if vehicles run out."""
     search = RouteSearch(inst, no_cross)
+    search.story = story
     _t = inst.t
     _unrouted = set(range(1, inst.n + 1))
     for _k in range(inst.m):
@@ -290,6 +298,7 @@ def solomon_i1(inst, alpha1, lam, seed_rule, no_cross=True):
         else:
             _seed = min(_single, key=lambda u: (inst.late[u], u))
         search.insert(_seed, _k, 0)
+        search.tell("seed", customer=_seed, vehicle=_k)
         _unrouted.discard(_seed)
         while _unrouted:
             # c1 = alpha1 * (added travel, mu = 1) + alpha2 * (push-forward at
@@ -317,6 +326,7 @@ def solomon_i1(inst, alpha1, lam, seed_rule, no_cross=True):
             if _chosen is None:
                 break
             search.insert(_chosen[0], _k, _chosen[1])
+            search.tell("insert", customer=_chosen[0], vehicle=_k)
             _unrouted.discard(_chosen[0])
     if _unrouted:
         return None
@@ -335,6 +345,7 @@ def ruin(search, rng, count):
     inst, _t = search.inst, search.inst.t
     _routed = [c for c in range(1, inst.n + 1) if search.route_of[c] >= 0]
     _op = rng.random()
+    _how = "route" if _op < 0.1 else "random" if _op < 0.4 else "worst" if _op < 0.7 else "related"
     if _op < 0.1:  # route removal: empty one short route (helps use fewer vehicles)
         _active = sorted((k for k in range(inst.m) if search.routes[k]), key=lambda k: (len(search.routes[k]), k))
         _removed = list(search.routes[_pick(rng, _active, 2)])
@@ -381,6 +392,7 @@ def ruin(search, rng, count):
     _removed = _kept
     for _k in _changed:
         search.refresh(_k)
+    search.tell("ruin", removed=_removed, how=_how)
     return _removed
 
 
@@ -430,15 +442,17 @@ def recreate(search, removed, rng):
         _pending.remove(u)
         for w in _pending:  # only route k changed
             _best[w][k] = _best_in_route(search, w, k)
+    search.tell("recreate", rule="regret" if _regret_rule else "greedy")
     return True
 
 
-def anneal(search, routes, cost, iterations, rng, deadline, log=None, trace=None):
+def anneal(search, routes, cost, iterations, rng, deadline, log=None, trace=None, polish=True):
     """One ruin-and-recreate chain with simulated-annealing acceptance.
 
     trace, if given, is a list that receives (iteration, current cost, best
     cost) after every iteration; it is only read by the figures and never
-    changes the search."""
+    changes the search.  polish=False skips the local search after each
+    recreate; only the order experiment (experiments.flow_order) uses it."""
     inst = search.inst
     _best_routes, _best_cost = routes, cost
     _current_routes, _current_cost = routes, cost
@@ -455,21 +469,26 @@ def anneal(search, routes, cost, iterations, rng, deadline, log=None, trace=None
         search.touched = set()
         _removed = ruin(search, rng, rng.randint(_low, _high))
         if recreate(search, _removed, rng):
-            search.local_search(dirty=search.touched)
+            if polish:
+                search.local_search(dirty=search.touched)
             # Removing stops shortcuts a route, and the shortcut can cross
             # another leg of that route.  Local search uncrosses it when the
             # windows allow; otherwise the candidate is rejected.  The same
             # full check guards capacity, windows, and shift ends.
             if not all(search.feasible(r, k) for k, r in enumerate(search.routes)):
+                search.tell("decision", iteration=_it, verdict="rejected: breaks a rule (usually a route crossing itself)")
                 _rejected += 1
-                _temperature *= _cooling
-                _done = _it
-                continue
-            _cost = search.total()
-            if _cost < _current_cost - EPS or rng.random() < math.exp(-(_cost - _current_cost) / _temperature):
-                _current_routes, _current_cost = [r[:] for r in search.routes], _cost
-                if _cost < _best_cost - EPS:
-                    _best_routes, _best_cost, _best_iteration = _current_routes, _cost, _it
+            else:
+                _cost = search.total()
+                _verdict = "worse: thrown away"
+                if _cost < _current_cost - EPS or rng.random() < math.exp(-(_cost - _current_cost) / _temperature):
+                    _verdict = ("better: kept" if _cost < _current_cost - EPS else "same travel: kept"
+                                if _cost < _current_cost + EPS else "worse, kept on purpose (annealing)")
+                    _current_routes, _current_cost = [r[:] for r in search.routes], _cost
+                    if _cost < _best_cost - EPS:
+                        _best_routes, _best_cost, _best_iteration = _current_routes, _cost, _it
+                        _verdict = "new best plan: kept"
+                search.tell("decision", iteration=_it, verdict=_verdict, current=_current_cost, best=_best_cost)
         _temperature *= _cooling
         _done = _it
         if trace is not None:

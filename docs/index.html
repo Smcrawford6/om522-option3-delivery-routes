@@ -103,6 +103,11 @@ td.num, th.num { text-align: right; }
 .step .n { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--crimson); color: #fff; font-weight: 700; font-size: 13px; margin-right: 6px; }
 .step h3 { display: flex; align-items: center; font-size: 15px; margin: 0 0 6px; }
 .step p { margin: 0; color: var(--ink-2); font-size: 14px; }
+.jargon { margin-top: 8px !important; font-size: 12.5px !important; color: var(--ink-3) !important; border-top: 1px dashed var(--line); padding-top: 6px; }
+.walk { --paper: var(--surface); --muted: var(--ink-2); --accent: var(--crimson); }
+.walk-card .walk-map { max-height: 560px; }
+.walk-controls { display: flex; flex-wrap: wrap; gap: 10px 24px; margin: 8px 0 12px; }
+table.order { width: 100%; border-collapse: collapse; font-size: 13px; } table.order td, table.order th { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: right; } table.order td:first-child, table.order th:first-child { text-align: left; }
 .pipeline { background: #f7f6f3; border-radius: 14px; overflow-x: auto; }
 .pipeline img { display: block; width: 100%; min-width: 760px; height: auto; }
 .tip { position: fixed; z-index: 50; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: 10px; padding: 8px 10px; font-size: 13px; box-shadow: 0 6px 24px rgba(0,0,0,.15); max-width: 280px; opacity: 0; transition: opacity .08s; font-variant-numeric: tabular-nums; }
@@ -130,6 +135,7 @@ footer { color: var(--ink-3); font-size: 13px; padding: 32px 0 48px; }
       <a href="https://github.com/Smcrawford6/om522-option3-delivery-routes">Code on GitHub</a>
       <a href="https://github.com/Smcrawford6/om522-option3-delivery-routes#readme">Full write-up (README)</a>
       <a href="#how">How it works</a>
+      <a href="#walk">Watch it step by step</a>
       <a href="#stress">Stress test</a>
     </div>
     <div class="kpis" id="kpis"></div>
@@ -192,9 +198,23 @@ footer { color: var(--ink-3); font-size: 13px; padding: 32px 0 48px; }
     <p class="lede">Both methods read the same files and write the same <code>decision.json</code>. An independent checker, sharing no code with either method, recomputes every number.</p>
     <div class="pipeline"><img src="img/pipeline.svg" alt="Pipeline: input checks, then the rule to beat or the researched method's three stages, then the independent checker" loading="lazy"></div>
     <div class="steps">
-      <div class="step"><h3><span class="n">1</span>Solomon I1 construction</h3><p>Build routes by repeatedly inserting the customer, at the cheapest position, that adds the least travel and pushes later stops back the least. Twelve parameter settings give twelve starting plans.</p></div>
-      <div class="step"><h3><span class="n">2</span>Local search</h3><p>Try moving a run of 1&ndash;3 customers to another truck, swapping customers, exchanging route tails, and reversing segments. Keep a move only if it lowers travel and passes every check.</p></div>
-      <div class="step"><h3><span class="n">3</span>Ruin and recreate</h3><p>Remove 4&ndash;30% of the customers, reinsert them in a smarter order, and accept the result by simulated annealing. Four seeded chains, so a rerun gives exactly the same plan.</p></div>
+      <div class="step"><h3><span class="n">1</span>Build</h3><p>Fill one truck at a time. Start with a hard-to-place customer (the farthest one, or the one whose window closes first), then keep adding the customer most worth adding, at the spot that adds the least extra driving and delay, without making anyone late. Built 12 ways; the best is kept.</p><p class="jargon">In the readings: Solomon (1987) I1 insertion.</p></div>
+      <div class="step"><h3><span class="n">2</span>Polish</h3><p>Try every small edit: move a stop, swap two customers, flip a stretch of a route, swap two routes' ends. Keep an edit only if it cuts driving and breaks no rule; stop when none helps.</p><p class="jargon">In the readings: local search (relocate, exchange, 2-opt, 2-opt*).</p></div>
+      <div class="step"><h3><span class="n">3</span>Shake up &amp; rebuild</h3><p>Take a handful of customers off their trucks (4 on a small day, up to 30 on a big one), put them back where they fit best, polish again, then judge. 2,000 rounds in each of 4 independent runs; keep the best plan ever seen.</p><p class="jargon">In the readings: ruin and recreate (large neighborhood search) with simulated annealing.</p></div>
+    </div>
+  </section>
+
+  <section id="walk">
+    <h2>Watch the method work, step by step</h2>
+    <p class="lede">This is the tool's own run, recorded with <code>pixi run walkthrough</code>: every customer it adds, every small fix it keeps, and real rebuild rounds. Press Play, or drag the slider.</p>
+    <div class="walk-controls">
+      <div class="group"><label>Case</label><div class="seg" id="walk-case"><button type="button" data-v="development_small" aria-pressed="true">Small (15)</button><button type="button" data-v="hand_checkable" aria-pressed="false">Hand-checkable (6)</button></div></div>
+      <div class="group"><label>Stage</label><div class="seg" id="walk-mode"><button type="button" data-v="build" aria-pressed="true">1 · Build</button><button type="button" data-v="polish" aria-pressed="false">2 · Polish</button><button type="button" data-v="rebuild" aria-pressed="false">3 · Rebuild</button><button type="button" data-v="all" aria-pressed="false">All</button></div></div>
+    </div>
+    <div class="card walk-card"><div id="walk-host"></div></div>
+    <div class="grid2" style="margin-top:16px">
+      <div class="card"><h3>Small fixes vs. a big rebuild</h3><p>A <b>small fix</b> changes one or two trucks by one edit. It is cheap, so we try tens of thousands, but it can only reach plans one edit away. A <b>rebuild</b> takes several customers off at once and regroups them across trucks, which no single edit can do. It is expensive and its first draft is rough, so it is always polished before it is judged.</p></div>
+      <div class="card"><h3>Does the order matter? Polish first, and again after every rebuild</h3><p id="order-text"></p><div id="order-table"></div></div>
     </div>
   </section>
 
@@ -215,6 +235,8 @@ footer { color: var(--ink-3); font-size: 13px; padding: 32px 0 48px; }
 <div class="tip" id="tip" role="status" aria-live="polite"></div>
 
 <script src="data/cases.js"></script>
+<script src="data/walkthrough.js"></script>
+<script src="walkthrough.js"></script>
 <script>
 (function () {
   "use strict";
@@ -466,7 +488,7 @@ footer { color: var(--ink-3); font-size: 13px; padding: 32px 0 48px; }
     const cv = C.convergence, rule = C.methods.rule.measures;
     if (!cv || !rule) { byId("search-sec").classList.add("hidden"); return; }
     byId("search-sec").classList.remove("hidden");
-    const vals = [["Rule to beat", rule.total_travel_time, "var(--gray)"], ["Solomon I1 (best of 12)", cv.best_constructed, "var(--crimson-tint)"], ["+ local search", cv.start_cost, "var(--crimson-tint)"], ["+ ruin and recreate", cv.best_cost, "var(--crimson)"]];
+    const vals = [["Rule to beat", rule.total_travel_time, "var(--gray)"], ["1 Build (best of 12)", cv.best_constructed, "var(--crimson-tint)"], ["2 Polish (small fixes)", cv.start_cost, "var(--crimson-tint)"], ["3 Rebuild (final)", cv.best_cost, "var(--crimson)"]];
     byId("stage-meta").textContent = fmt(100 * (vals[0][1] - vals[3][1]) / vals[0][1], 1) + "% below the rule";
     const host = byId("stages"); host.innerHTML = "";
     const W = 520, H = 280, top = 22, bottom = 40, left = 8;
@@ -614,6 +636,44 @@ footer { color: var(--ink-3); font-size: 13px; padding: 32px 0 48px; }
   renderStress();
   render(false);
   addEventListener("hashchange", () => { readHash(); render(false); });
+})();
+</script>
+<script>
+// The step-by-step walk-through (docs/walkthrough.js; data from `pixi run walkthrough`).
+(function () {
+  document.head.insertAdjacentHTML("beforeend", "<style>" + Walk.CSS + "</style>");
+  const pick = { case: "development_small", mode: "build" };
+  let walk = null;
+  function draw() {
+    if (!window.WALK || !WALK[pick.case]) return;  // site built before `pixi run walkthrough`
+    if (walk) walk.pause();
+    walk = new Walk(document.getElementById("walk-host"), WALK[pick.case], pick.mode);
+    for (const [id, key] of [["walk-case", "case"], ["walk-mode", "mode"]]) {
+      document.querySelectorAll(`#${id} button`).forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === pick[key]));
+    }
+  }
+  for (const [id, key] of [["walk-case", "case"], ["walk-mode", "mode"]]) {
+    document.querySelectorAll(`#${id} button`).forEach((b) => (b.onclick = () => { pick[key] = b.dataset.v; draw(); }));
+  }
+  draw();
+  // Order experiment: the same method with its stages in four orders (pixi run order).
+  const rows = window.ORDER || [];
+  if (!rows.length) return;
+  const flows = [...new Set(rows.map((r) => r.flow))];
+  const cases = [...new Set(rows.map((r) => r.instance))];
+  const best = {};
+  for (const c of cases) best[c] = Math.min(...rows.filter((r) => r.instance === c).map((r) => +r.final_travel));
+  document.getElementById("order-text").textContent =
+    "We polish once at the start and again after every rebuild. We tested the order with the same method and seeds. " +
+    "Polishing after every rebuild is what matters: a fresh rebuild is rough, and judged rough, good regroupings are thrown away; " +
+    "without it (rows 3 and 4) the rebuilds never beat ours, and they end worse on the small and large cases. Polishing first matters much less: skipping it (row 2) tied on three cases " +
+    "and ended slightly lower on the large one, which one seed cannot tell apart from luck. Bold = lowest final driving (minutes).";
+  document.getElementById("order-table").innerHTML = "<table class='order'><thead><tr><th>Order</th>" +
+    cases.map((c) => `<th>${c.replace("development_", "").replace("_", "-")}</th>`).join("") + "</tr></thead><tbody>" +
+    flows.map((f) => `<tr><td>${f}</td>` + cases.map((c) => {
+      const v = +rows.find((r) => r.flow === f && r.instance === c).final_travel;
+      return `<td>${v - best[c] < 1e-6 ? "<b>" : ""}${v.toFixed(1)}${v - best[c] < 1e-6 ? "</b>" : ""}</td>`;
+    }).join("") + "</tr>").join("") + "</tbody></table>";
 })();
 </script>
 </body>

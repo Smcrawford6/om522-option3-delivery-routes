@@ -5,6 +5,7 @@ import json
 import math
 import random
 import statistics
+import time
 from pathlib import Path
 
 import matplotlib
@@ -16,6 +17,7 @@ import matplotlib.ticker  # noqa: E402
 from . import researched  # noqa: E402
 from .checker import check_decision  # noqa: E402
 from .cli import machine, run_method  # noqa: E402
+from .core import Instance  # noqa: E402
 from .loader import load_instance  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -389,6 +391,91 @@ def _plot_stress(rows):
     fig.tight_layout()
     fig.savefig(RESULTS / "stress" / "stress_per_scenario.png", dpi=160)
     plt.close(fig)
+
+
+# --- order experiment: why polish before (and after every) rebuild? -----------------
+
+FLOWS = [  # (label, polish the start first, polish after every rebuild)
+    ("Polish first, polish after every rebuild (our method)", True, True),
+    ("Rebuild first, polish after every rebuild", False, True),
+    ("Polish first, rebuild without polishing, polish at the end", True, False),
+    ("Rebuild first, polish once at the end", False, False),
+]
+
+
+def _flow_run(inst, polish_first, polish_each):
+    """The researched method with the order of its stages changed.  Same 12
+    starts, same 4 seeded chains of 2,000 iterations; only the order differs."""
+    search = researched.RouteSearch(inst)
+    _start, _start_cost = None, math.inf
+    for _setting in researched.I1_GRID:
+        _routes = researched.solomon_i1(inst, *_setting)
+        if _routes is None:
+            continue
+        search.set_routes(_routes)
+        if polish_first:
+            search.local_search()
+        if search.total() < _start_cost - researched.EPS:
+            _start, _start_cost = [r[:] for r in search.routes], search.total()
+    _final_cost = math.inf
+    for _chain in range(researched.DEFAULT_CHAINS):
+        _routes, _cost, _ = researched.anneal(search, _start, _start_cost, researched.DEFAULT_ITERATIONS,
+                                              random.Random(100 * researched.DEFAULT_SEED + _chain), math.inf,
+                                              polish=polish_each)
+        if not polish_each:  # the single polish at the end of the chain
+            search.set_routes(_routes)
+            search.local_search()
+            _cost = search.total()
+        _final_cost = min(_final_cost, _cost)
+    return _start_cost, _final_cost
+
+
+def flow_order():
+    """Run the four orders on the four instances; write results/order_experiment.*"""
+    _rows = []
+    for _name in INSTANCES:
+        inst = Instance(load_instance(ROOT / _name))
+        for _label, _first, _each in FLOWS:
+            print(f"{_name}: {_label} ...", flush=True)
+            _clock = time.perf_counter()
+            _start_cost, _final = _flow_run(inst, _first, _each)
+            _rows.append({"instance": _name, "flow": _label, "start_travel": round(_start_cost, 3),
+                          "final_travel": round(_final, 3), "seconds": round(time.perf_counter() - _clock, 1)})
+    with open(RESULTS / "order_experiment.csv", "w", newline="", encoding="utf-8") as _f:
+        _writer = csv.DictWriter(_f, lineterminator="\n", fieldnames=list(_rows[0]))
+        _writer.writeheader()
+        _writer.writerows(_rows)
+    _lines = ["# Order experiment: does it matter when the small fixes run?", "",
+              f"Computer: {machine()}. Same 12 starts, same seed ({researched.DEFAULT_SEED}), same "
+              f"{researched.DEFAULT_CHAINS} chains x {researched.DEFAULT_ITERATIONS} rebuilds; only the order "
+              "of the stages changes. Total travel in minutes (lower is better).", "",
+              "| Instance | Order | Travel of the start | Final travel | Seconds |", "| --- | --- | ---: | ---: | ---: |"]
+    _lines += [f"| {r['instance']} | {r['flow']} | {r['start_travel']:.3f} | {r['final_travel']:.3f} | {r['seconds']:.1f} |"
+               for r in _rows]
+    (RESULTS / "order_experiment.md").write_text("\n".join(_lines) + "\n", encoding="utf-8", newline="\n")
+    _plot_flow_order(_rows)
+    print("wrote results/order_experiment.csv, .md, .png")
+
+
+def _plot_flow_order(rows):
+    _fig, _axes = plt.subplots(1, len(INSTANCES), figsize=(13, 3.6))
+    _shades = [COLOR["researched"], "#d98c99", "#828a8f", "#c9cbcd"]
+    for _ax, _name in zip(_axes, INSTANCES):
+        _mine = [r for r in rows if r["instance"] == _name]
+        _best = min(r["final_travel"] for r in _mine)
+        _gaps = [100 * (r["final_travel"] - _best) / _best for r in _mine]
+        _ax.bar(range(len(_mine)), _gaps, color=_shades)
+        for _i, _g in enumerate(_gaps):
+            _ax.text(_i, _g, f"{_g:.1f}%", ha="center", va="bottom", fontsize=8, color=INK)
+        _ax.set_title(_name, fontsize=10, color=INK)
+        _ax.set_xticks([])
+        _style(_ax)
+    _axes[0].set_ylabel("% more travel than the best order", fontsize=9, color=MUTED)
+    _fig.legend([plt.Rectangle((0, 0), 1, 1, color=c) for c in _shades], [f[0] for f in FLOWS],
+                loc="lower center", ncol=2, fontsize=8.5, frameon=False)
+    _fig.tight_layout(rect=(0, 0.12, 1, 1))
+    _fig.savefig(RESULTS / "order_experiment.png", dpi=150, facecolor="white")
+    plt.close(_fig)
 
 
 def reproduce():

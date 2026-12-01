@@ -219,13 +219,63 @@ def _(mo, results):
 
 
 @app.cell
+def _(mo):
+    # Step 7: the researched method, one step at a time (the instructor's request:
+    # show how it works, not only what it scores).
+    walk_case = mo.ui.dropdown(options={"Small (15 customers)": "development_small",
+                                        "Hand-checkable (6 customers)": "hand_checkable"},
+                               value="Small (15 customers)", label="Case")
+    walk_stage = mo.ui.radio(options={"1 · Build": "build", "2 · Polish with small fixes": "polish",
+                                      "3 · Shake up and rebuild": "rebuild"},
+                             value="1 · Build", label="Stage", inline=True)
+    walk_button = mo.ui.run_button(label="Record the method step by step (about 10 s)")
+    mo.vstack([mo.md("## 6. Watch the researched method work, step by step\n"
+                     "This reruns the method's own functions with a recorder switched on "
+                     "(`vrptw/walkthrough.py`), so every picture is what the tool really does."),
+               mo.hstack([walk_case, walk_stage], justify="start", gap=2), walk_button])
+    return walk_button, walk_case, walk_stage
+
+
+@app.cell
+def _(mo, walk_button, walk_case):
+    mo.stop(not walk_button.value)
+    from vrptw import walkthrough
+    with mo.status.spinner(title="Recording ..."):
+        story = walkthrough.record(walk_case.value)
+    return story, walkthrough
+
+
+@app.cell
+def _(mo, story, walk_stage, walkthrough):
+    walk_panels = walkthrough.steps(story, walk_stage.value)
+    walk_step = mo.ui.slider(start=1, stop=len(walk_panels), value=1, show_value=True, label="Step")
+    walk_step
+    return walk_panels, walk_step
+
+
+@app.cell
+def _(mo, plt, story, walk_panels, walk_stage, walkthrough, walk_step):
+    _fig, _ax = plt.subplots(figsize=(6, 6))
+    walkthrough.draw(_ax, story, **walk_panels[walk_step.value - 1])
+    _explain = {
+        "build": "Each step adds the customer that is far from the depot but cheap to slip in, at the spot "
+                 "that adds the least driving without making anyone late (yellow = just added).",
+        "polish": "Each step is one small fix that cut driving and broke no rule. It stops when no single fix helps.",
+        "rebuild": "One rebuild round: take customers off (dashed), put them back (yellow), polish, then judge. "
+                   "Note the driving after recreate vs. after polishing.",
+    }[walk_stage.value]
+    mo.hstack([_fig, mo.md(_explain)], widths=[3, 2])
+    return
+
+
+@app.cell
 def _(ROOT, mo):
-    # Step 7: the code itself, read straight from the project files.
+    # Step 8: the code itself, read straight from the project files.
     def _show(path):
         return mo.md(f"```python\n{(ROOT / path).read_text(encoding='utf-8')}\n```")
 
     mo.vstack([
-        mo.md("## 6. The code that just ran"),
+        mo.md("## 7. The code that just ran"),
         mo.accordion({
             "vrptw/rule.py: the rule to beat (nearest feasible neighbor)": _show("vrptw/rule.py"),
             "vrptw/researched.py: Solomon I1 + local search + ruin and recreate": _show("vrptw/researched.py"),

@@ -162,9 +162,9 @@ def test_reordered_rows_give_same_rule_travel(tmp_path):
             writer = csv.DictWriter(f, fieldnames=columns)
             writer.writeheader()
             writer.writerows(rows)
-    base = check_decision(load_instance(ROOT / "development_small"),
-                          to_decision(nearest_feasible_neighbor(Instance(load_instance(ROOT / "development_small"))),
-                                      Instance(load_instance(ROOT / "development_small"))))
+    original = load_instance(ROOT / "development_small")
+    original_inst = Instance(original)
+    base = check_decision(original, to_decision(nearest_feasible_neighbor(original_inst), original_inst))
     data = load_instance(copy)
     inst = Instance(data)
     moved = check_decision(data, to_decision(nearest_feasible_neighbor(inst), inst))
@@ -255,3 +255,30 @@ def test_malformed_input_removes_stale_decision(tmp_path):
     result = run_cli("solve", copy, out)
     assert result.returncode != 0 and "vehicles.csv" in result.stderr
     assert not (out / "decision.json").exists()
+
+
+# --- the step-by-step walk-through (vrptw/walkthrough.py) -----------------------
+
+def test_recorder_never_changes_the_search():
+    """Switching the walk-through recorder on gives exactly the same plans."""
+    inst = Instance(load_instance(ROOT / "development_small"))
+    for setting in researched.I1_GRID[:4]:
+        assert researched.solomon_i1(inst, *setting) == researched.solomon_i1(inst, *setting, story=[])
+
+
+def test_walkthrough_replays_the_graded_run_and_every_plan_is_legal():
+    """The recorded polish ends at the graded run's stage-2 cost, and every
+    recorded plan (each build step, each small fix, each kept rebuild) keeps
+    capacity, every window, and the shift end on every route."""
+    from vrptw.core import schedule
+    from vrptw.walkthrough import record
+    story = record("hand_checkable")
+    info = json.loads((ROOT / "results/decisions/hand_checkable/researched/run_info.json").read_text())
+    assert story["polish"][-1]["cost"] == pytest.approx(info["start_cost"], abs=1e-9)
+    inst = Instance(load_instance(ROOT / "hand_checkable"))
+    plans = ([e["routes"] for e in story["build"] + story["polish"]]
+             + [r["after_polish"] for r in story["rebuild"] if "kept" in r["verdict"]])
+    for plan in plans:
+        for k, route in enumerate(plan):
+            assert sum(inst.demand[c] for c in route) <= inst.capacity[k]
+            assert not route or schedule(route, k, inst) is not None

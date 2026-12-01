@@ -4,6 +4,8 @@
     python -m vrptw check <input_dir> <decision.json>
     python -m vrptw compare     # deterministic comparison on the four supplied instances
     python -m vrptw stress      # 30-scenario stress test of both fixed plans
+    python -m vrptw walkthrough # the researched method step by step on two small cases
+    python -m vrptw order       # the order experiment: does polishing before rebuilding matter?
     python -m vrptw reproduce   # scenarios, comparison, stress test, every table and plot
 
 Exit status: 0 for a decision or for "no feasible decision found", 2 for
@@ -143,6 +145,8 @@ def main(argv=None):
     sub.add_parser("compare", help="deterministic comparison on the four supplied instances")
     sub.add_parser("stress", help="stress test of both fixed plans on development_medium")
     sub.add_parser("traces", help="rerun the researched method on the four instances and save convergence traces")
+    sub.add_parser("walkthrough", help="record the method step by step on two small cases (website, video, figures)")
+    sub.add_parser("order", help="experiment: does local search before ruin and recreate matter?")
     sub.add_parser("site", help="rebuild the README figures and the website data in docs/ from results/")
     sub.add_parser("reproduce", help="regenerate every submitted table and figure")
     args = parser.parse_args(argv)
@@ -150,7 +154,7 @@ def main(argv=None):
         return cmd_solve(args)
     if args.command == "check":
         return cmd_check(args)
-    from . import experiments, visuals
+    from . import experiments, visuals, walkthrough
     if args.command == "compare":
         experiments.compare()
     elif args.command == "stress":
@@ -159,9 +163,15 @@ def main(argv=None):
         visuals.traces()
     elif args.command == "site":
         visuals.site()
+    elif args.command == "walkthrough":
+        walkthrough.walkthrough()
+    elif args.command == "order":
+        experiments.flow_order()
     else:
         experiments.reproduce()
         visuals.traces()
+        walkthrough.walkthrough()
+        experiments.flow_order()
         visuals.site()
     return 0
 

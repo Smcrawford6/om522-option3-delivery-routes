@@ -5,7 +5,7 @@
 <p>
   <img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-9e1b32">
   <img alt="Pixi" src="https://img.shields.io/badge/env-pixi-828a8f">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-21%20passing-9e1b32">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-23%20passing-9e1b32">
   <img alt="Checker" src="https://img.shields.io/badge/checker-every%20plan%20feasible-828a8f">
   <img alt="No routing packages" src="https://img.shields.io/badge/solver-plain%20Python-828a8f">
 </p>
@@ -183,6 +183,8 @@ pixi run test                                       # the automated tests
 pixi run reproduce                                  # regenerates every submitted table, figure, and the deck
 pixi run presentation                               # rebuilds only presentation/ from results/
 pixi run site                                       # rebuilds the README figures and the website in docs/
+pixi run walkthrough                                # records the researched method step by step (website, video)
+pixi run order                                      # order experiment: does polishing before rebuilding matter?
 pixi run demo                                       # live-demo notebook in marimo (separate "demo" environment)
 ```
 
@@ -209,12 +211,13 @@ Options for `solve`: `--method rule|researched` (default `researched`), `--seed`
 | `vrptw/researched.py` | Method 2, the researched method. |
 | `vrptw/checker.py` | Independent checker. Shares no code with either method. |
 | `vrptw/cli.py`, `vrptw/experiments.py` | Commands, deterministic comparison, stress test, and figures. |
-| `tests/test_tool.py` | 21 tests: the three required ones plus loader, checker, crossing, reproducibility, row-order, and 60-customer held-out-sized tests. |
+| `tests/test_tool.py` | 23 tests: the three required ones plus loader, checker, crossing, reproducibility, row-order, 60-customer held-out-sized, and walk-through tests (the recorder never changes the search; every recorded plan is legal). |
 | `results/` | Submitted decisions, comparison tables, figures, saved stress scenarios, and stress results. |
+| `vrptw/walkthrough.py` | Reruns the researched method on the hand-checkable and 15-customer cases with a recorder switched on; writes `results/walkthrough/*.json` and the storyboard figures `docs/img/walk_*.png`. |
 | `vrptw/visuals.py` | README figures and the website data (`pixi run site`), and the convergence traces (`pixi run traces`). Reads the saved results only. |
 | `demo/live_demo.py` | Live-demo marimo notebook: pick a case and method, run it, see the checker's results, map, plan, and code. Runs in its own Pixi environment (`pixi run demo`); the graded commands never use it. |
 | `docs/` | The interactive project website (GitHub Pages): `index.html`, generated `data/cases.js`, and the figures in `docs/img/`. |
-| `presentation/` | Final-video slide deck (`slides.html`, arrow keys) and speaker script (`script.html`), built by `build.py` from `results/` and the code. |
+| `presentation/` | Final video: `video.html` plays itself (computer voice, or silent teleprompter captions for the team to narrate), `slides.html` is the same deck by hand (arrow keys), and `script.html` is what each member says and when. All three are built by `build.py` from `results/` and the code; the video's terminal scene replays a real run captured at build time. |
 | `hand_checkable/`, `development_*/`, `edge_case/`, `worked-example/`, `DATA_DICTIONARY.md`, `DATA_README.md` | The instructor's data package, unchanged. |
 
 ## Method 1: the rule to beat (nearest feasible neighbor)
@@ -240,6 +243,74 @@ is still unserved after every vehicle has returned, the rule reports "no feasibl
 
 ## Method 2: the researched method (Solomon I1 + local search + ruin and recreate)
 
+### The idea in plain words
+
+Think of a dispatcher with a map, a pile of customer cards, and a pencil. Our method does what a
+careful dispatcher would do, just thousands of times faster. It has three stages, and the
+technical names (in parentheses) are only labels from the readings.
+
+1. **Build a plan, one customer at a time** (Solomon's I1 insertion, a *construction heuristic*).
+   Each truck starts with one hard-to-place customer: the one farthest from the depot (far customers
+   are the hardest to fit in later) or, in half of our versions, the one whose window closes first.
+   Then, again and again, we add the customer that is most worth adding now: one that is far from
+   the depot but cheap to slip in between two stops already on the route, at the spot that adds the
+   least extra driving and delay to later stops, *without making anyone late*. When nothing else
+   fits on a truck, the next truck starts. Every customer is checked against capacity, time windows,
+   and the shift end as it is added, so the plan is legal from the first step. We build the plan 12
+   ways, each with a slightly different rule for what counts as "worth adding", polish all 12, and
+   keep the best.
+
+   <img src="docs/img/walk_build_development_small.png" alt="Building the 15-customer plan one customer at a time" width="100%">
+
+2. **Polish it with small fixes** (local search, an *improvement heuristic*). A plan built one
+   choice at a time, each the best-looking one at that moment and never revisited, has wasteful spots. We try every small edit: move one to three stops to
+   another truck or another spot on the same truck, swap two customers between trucks, flip the
+   order of a stretch of one route (2-opt), or swap the ends of two trucks' routes (2-opt\*). We
+   keep an edit only if it shortens total driving *and* passes every check. We stop when no single
+   edit helps. Each fix touches one or two trucks. It is cheap, and there are many of them.
+
+   <img src="docs/img/walk_polish_development_small.png" alt="Small fixes on the built plan" width="100%">
+
+3. **Shake it up and rebuild** (ruin and recreate, also called large neighborhood search). Small
+   fixes get stuck: they change one or two stops at a time and keep a change only if it helps right
+   away, so they cannot move a whole group at once, even when a better plan needs exactly that. So we
+   take a handful of customers off their trucks (4 on the 15-customer day, up to 30 on big days; for
+   example, a group close together in place and time, or one whole short route), put them back one at a time in the best spots
+   we can find, polish the result with the same small fixes, and only then judge it. A better plan
+   replaces the current one. Early on, a slightly worse plan is sometimes kept on purpose so the
+   search can climb out of a dead end (simulated annealing); this becomes rarer as the search goes
+   on. We repeat this for 2,000 rounds in each of 4 independent runs (each with its own fixed random
+   choices, so a rerun gives the same plan) and keep the best plan ever seen.
+
+   <img src="docs/img/walk_rebuild_development_small.png" alt="One rebuild round: current plan, ruin, recreate, polish and judge" width="100%">
+
+   *A real round from the tool (15-customer case, chain 0, round 29). The rebuilt plan is 46.9 min
+   worse than the plan it came from (531.0 vs 484.2). After polishing it is 483.0, a new best plan.
+   Judged before polishing, it would have been thrown away.*
+
+**Why the small fixes come first, and again after every rebuild.** A rebuild is expensive (it
+reinserts many customers) and rough (customers go back one at a time, each to its best-looking spot, so the result has the same kind of
+wasteful spots the first build had). Small fixes are cheap and remove exactly those spots.
+
+- *Polishing after every rebuild* means a rebuild is judged on what it can become, not on its rough
+  first draft. Without it, most good regroupings look worse than the current plan and are thrown
+  away, like round 29 above would have been.
+- *Polishing first* means the rebuilds start from a plan with no easy savings left, and it lets us
+  pick the best of the 12 starts by what each can become (the best-built start is not always the
+  best-polished one).
+
+We tested this instead of only arguing it: the [order experiment](#order-experiment-resultsorder_experimentmd)
+runs the same method with the stages in other orders. The first reason holds up clearly. The second
+one matters much less than we expected: skipping the first polish made no difference on three cases,
+because when we rebuild first, the polish after the very first rebuild cleans up the plan anyway.
+
+**See it step by step.** `pixi run walkthrough` reruns the method on the hand-checkable and 15-customer
+cases with a recorder switched on and saves each insertion, each small fix, and each rebuild round's decision to `results/walkthrough/`. The
+[interactive site](https://smcrawford6.github.io/om522-option3-delivery-routes/#walk) plays those
+steps on a map with a caption for each, and so does the final video.
+
+### Technical details
+
 **Source.** Solomon, M. M. (1987). Algorithms for the vehicle routing and scheduling problems with time
 window constraints. *Operations Research*, 35(2), 254–265. This is the reading named in the brief and
 the source of the I1 insertion heuristic. The improvement moves are the ones the brief lists. Stage 3
@@ -250,7 +321,7 @@ Granular neighbor lists follow Toth & Vigo (2003, *INFORMS Journal on Computing*
 step, the customer and position that add the least travel and push later stops back the least. It
 checks every window as it inserts. The local search and ruin-and-recreate stages then fix the poor early
 choices a greedy construction cannot revisit. Every local-search move and every ruin-and-recreate
-result is checked before it is accepted, so the current solution is always feasible.
+result is checked before it is accepted, so every accepted plan is feasible.
 
 **Representation.** One list of customer nodes per vehicle (`routes[k]`); the depot at each end is
 implicit. For each route the search caches its load, travel, service starts, and *latest feasible
@@ -273,8 +344,8 @@ service start* at each position. The latest starts make a time-window check for 
    change is computed first. Only an improving candidate is then checked for capacity, every window,
    the shift end, and self-crossing, and it is accepted only if all four pass.
 3. *Ruin and recreate.* Four independent chains each start from the best stage-2 solution. Each
-   iteration removes 4 to 30% of the customers (at most 30) by random, worst-detour, related (Shaw), or
-   whole-short-route removal. It reinserts them by regret-2 or greedy insertion, with or without small
+   iteration removes between 4 customers and 30% of them (at most 30) by random, worst-detour, or
+   related (Shaw) removal, or, in about 10% of iterations, empties one whole short route. It reinserts them by regret-2 or greedy insertion, with or without small
    noise, and may open an unused vehicle. Stage 2 then runs on the changed routes. The result is accepted
    by simulated annealing: the start temperature accepts a 0.5% worse result half the time, and it cools
    geometrically to 1% of that. Before acceptance, every route is re-checked for capacity, windows, shift
@@ -352,6 +423,39 @@ higher (hand_checkable), because it trades waiting, which is free under the brie
 travel. These results cover four synthetic instances from one generator; they do not show the method
 is best in general.
 
+## Order experiment (`results/order_experiment.md`)
+
+Our instructor asked whether we always run the small fixes (local search) before the big rebuilds
+(ruin and recreate), and why that should beat rebuilding first and polishing afterwards. `pixi run
+order` reruns the researched method with its stages in four orders. Everything else is the same: the
+12 starts, the seed, and 4 chains × 2,000 rebuilds.
+
+| Final total travel (min) | hand_checkable | small | medium | large |
+| --- | ---: | ---: | ---: | ---: |
+| **Ours:** polish first, and after every rebuild | **329.670** | **483.044** | **1071.159** | 2155.902 |
+| Rebuild first, polish after every rebuild | **329.670** | **483.044** | **1071.159** | **2146.708** |
+| Polish first, rebuild without polishing, polish at the end | **329.670** | 484.155 | **1071.159** | 2162.724 |
+| Rebuild first, polish once at the end | **329.670** | 484.155 | 1072.107 | 2198.689 |
+
+<img src="results/order_experiment.png" alt="Extra travel of each order compared with the best order on each case" width="100%">
+
+What we take from it:
+
+- **Polishing after every rebuild is what matters.** Without it (the last two rows), the rebuilds find
+  nothing on the 15-customer case and end 0.3–2.0% worse than our order on the 120-customer case. A fresh rebuild is
+  rough, and judged rough, good regroupings are thrown away.
+- **Rebuilding first and polishing only once at the end**, the alternative the instructor described,
+  is the worst order on the medium and large cases.
+- **Polishing first matters much less than we argued.** When we rebuild first, the polish after the
+  very first rebuild cleans the plan anyway. Skipping it tied on three cases and ended
+  0.4% lower on the large case (2,146.7 vs 2,155.9). One seed cannot tell that apart from luck: our
+  own four chains on that case already spread from 2,155.9 to 2,175.0. We did not change the
+  graded method on this evidence. Testing more seeds is the next step if it matters to the operation.
+
+Polishing after every rebuild is also the most expensive part of the method. Without it a run is
+1.3 to 2.7 times faster (the seconds column in `results/order_experiment.md`), but the plans are no
+better and sometimes worse.
+
 ## Stress test of the fixed plans (`results/stress/`)
 
 - **Uncertain input:** travel time. Scenario *s* multiplies every leg by C_s × E_ij. C_s is one
@@ -427,10 +531,24 @@ dropped numba and polars. We made four changes:
 
 The rule to beat is unchanged.
 
+**After the instructor's feedback on the prototype** (the method slide used terms such as Solomon I1,
+2-opt, regret insertion, and simulated annealing without the intuition behind them), we added an
+explanation of how the method works, without changing what it computes. The graded decisions are
+byte-for-byte the same:
+
+- an optional recorder in `researched.py` (`RouteSearch.story`, off in every graded run) and
+  `vrptw/walkthrough.py`, which replay the method's own steps on two small cases;
+- the plain-words explanation above, the storyboard figures, the step-by-step section of the website,
+  and four walk-through slides in the video;
+- the order experiment, which tests the instructor's question of why local search comes before (and
+  after every) ruin-and-recreate step.
+
 ## Tools used
 
 Claude Code (Anthropic), an agentic coding tool, researched the method and drafted the code, tests,
-README, and presentation; the team reviewed every component. We used Python 3.12, matplotlib, pytest,
+README, and presentation; the team reviewed every component. For the final submission, OpenAI Codex
+(CLI) and independent Claude review agents also read the code and documents looking for errors, and
+we checked and fixed each finding we accepted. We used Python 3.12, matplotlib, pytest,
 and Pixi. No code from the in-class notebooks was reused (the method follows the class's convention of
 an implicit depot at each end of a route). No paid service, private account, or external system is
 needed to run or grade the tool.

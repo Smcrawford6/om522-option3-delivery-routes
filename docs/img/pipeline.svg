@@ -36,22 +36,22 @@
   <g transform="translate(250,150)">
     <rect width="182" height="96" rx="10" fill="#ffffff" stroke="#9e1b32" stroke-width="1.5"/>
     <circle cx="22" cy="24" r="12" fill="#9e1b32"/><text x="22" y="28.5" class="n">1</text>
-    <text x="42" y="29" class="t">Solomon I1 build</text>
-    <text x="14" y="58" class="s">12 starting plans</text>
+    <text x="42" y="29" class="t">Build</text>
+    <text x="14" y="58" class="s">one customer at a time</text>
     <text x="14" y="82" class="v">best 1,205 min</text>
   </g><path d="M434 198 h14" class="arrow"/>
   <g transform="translate(450,150)">
     <rect width="182" height="96" rx="10" fill="#ffffff" stroke="#9e1b32" stroke-width="1.5"/>
     <circle cx="22" cy="24" r="12" fill="#9e1b32"/><text x="22" y="28.5" class="n">2</text>
-    <text x="42" y="29" class="t">Local search</text>
-    <text x="14" y="58" class="s">5 kinds of moves</text>
+    <text x="42" y="29" class="t">Polish</text>
+    <text x="14" y="58" class="s">small fixes until stuck</text>
     <text x="14" y="82" class="v">1,114 min</text>
   </g><path d="M634 198 h14" class="arrow"/>
   <g transform="translate(650,150)">
     <rect width="182" height="96" rx="10" fill="#ffffff" stroke="#9e1b32" stroke-width="1.5"/>
     <circle cx="22" cy="24" r="12" fill="#9e1b32"/><text x="22" y="28.5" class="n">3</text>
-    <text x="42" y="29" class="t">Ruin and recreate</text>
-    <text x="14" y="58" class="s">4 chains x 2,000 iterations</text>
+    <text x="42" y="29" class="t">Rebuild</text>
+    <text x="14" y="58" class="s">2,000 rounds x 4 chains</text>
     <text x="14" y="82" class="v">1,071 min</text>
   </g>
   <path d="M834 92 C884 92 896 140 896 168" class="arrow"/>
